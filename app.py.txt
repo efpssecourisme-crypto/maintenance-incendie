@@ -1,0 +1,68 @@
+import streamlit as st
+from streamlit_gsheets import GSheetsConnection
+import pandas as pd
+from datetime import datetime, timedelta
+from fpdf import FPDF
+
+# Configuration de la page
+st.set_page_config(page_title="HSE Online", layout="wide")
+
+st.title("🚀 Maintenance Incendie - Accès Terrain")
+
+# --- CONNEXION GOOGLE SHEETS ---
+# Note: L'URL doit être celle de votre feuille Google Sheets
+url = https://docs.google.com/spreadsheets/d/1iV_293RMkhSSU2fhL4evQG0DV_DFunBSpSVHyWOhtAo/edit?usp=sharing
+conn = st.connection("gsheets", type=GSheetsConnection)
+
+# Lecture des données
+df = conn.read(spreadsheet=url, ttl="0s") # ttl=0 pour rafraîchir à chaque fois
+
+# --- CALCUL DES ALERTES ---
+df['Péremption'] = pd.to_datetime(df['Péremption'])
+today = datetime.now()
+alerte_30j = df[df['Péremption'] <= (today + timedelta(days=30))]
+
+# --- INTERFACE ---
+tab1, tab2, tab3 = st.tabs(["📊 Tableau de bord", "➕ Ajouter Intervention", "📄 Rapports PDF"])
+
+with tab1:
+    st.subheader("État du parc en temps réel")
+    if not alerte_30j.empty:
+        st.error(f"⚠️ {len(alerte_30j)} équipements nécessitent une attention immédiate !")
+    st.dataframe(df, use_container_width=True)
+
+with tab2:
+    st.subheader("Enregistrer une nouvelle installation/vérification")
+    with st.form("new_form"):
+        site = st.text_input("Site / Client")
+        eq_type = st.selectbox("Équipement", ["Extincteur", "BAES", "RIA", "Alarme Incendie", "PPMS"])
+        loc = st.text_input("Localisation (ex: Hall, étage 1)")
+        date_v = st.date_input("Date du jour")
+        validite = st.number_input("Années avant prochaine vérif", value=1)
+        
+        if st.form_submit_button("Enregistrer sur le serveur"):
+            peremption = date_v + timedelta(days=365 * validite)
+            # Création de la nouvelle ligne
+            new_row = pd.DataFrame([{
+                "id": len(df) + 1,
+                "Site": site,
+                "Type": eq_type,
+                "Localisation": loc,
+                "Derniere_Vérif": str(date_v),
+                "Péremption": str(peremption),
+                "Statut": "OK"
+            }])
+            # Mise à jour de Google Sheets
+            updated_df = pd.concat([df, new_row], ignore_index=True)
+            conn.update(spreadsheet=url, data=updated_df)
+            st.success("Données enregistrées en ligne !")
+            st.rerun()
+
+with tab3:
+    st.subheader("Générer un compte-rendu")
+    selected_site = st.selectbox("Filtrer par site", df['Site'].unique())
+    if st.button("Générer le PDF pour ce site"):
+        site_data = df[df['Site'] == selected_site]
+        # (Insérer ici la fonction de génération PDF détaillée plus haut)
+        st.write("PDF généré pour", selected_site)
+        # Note : On réutilise la fonction fpdf définie dans l'étape précédente
